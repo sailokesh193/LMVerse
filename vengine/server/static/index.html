@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deltascope</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>Deltascope</h1>
+  <span class="pair" id="pair">connecting…</span>
+  <span class="spacer"></span>
+  <span id="jobbox" class="muted"></span>
+  <a class="btn" href="/workforce" style="text-decoration:none">Coworker Studio</a>
+  <button class="btn" id="theme" title="Toggle light/dark">Theme</button>
+</header>
+
+<div id="login" class="card keybox hidden">
+  <h2>API key</h2>
+  <p class="sub">Paste a Deltascope key (the admin key is printed by the server and saved in <span class="mono">runs/governance/ADMIN_KEY</span>).</p>
+  <div class="row"><input id="keyin" style="flex:1" placeholder="ds_…"><button class="btn primary" id="keygo">Use key</button></div>
+  <div id="keyerr" class="muted"></div>
+</div>
+
+<div id="app" class="hidden">
+<nav id="tabs">
+  <button data-tab="overview" class="active">Overview</button>
+  <button data-tab="params">Param Shift</button>
+  <button data-tab="drift">Behavior Drift</button>
+  <button data-tab="readout">Layer Readout</button>
+  <button data-tab="vocab">Delta Vocabulary</button>
+  <button data-tab="probes">Causal Probes</button>
+  <button data-tab="steer">Delta Steering</button>
+  <button data-tab="gov">Governance</button>
+</nav>
+<main>
+  <div id="pending" class="card hidden"><h2>Analysis running</h2><p class="sub" id="pendingmsg"></p><div class="progress"><span id="pendingbar" style="width:0"></span></div></div>
+
+  <section class="tab active" id="tab-overview">
+    <div class="tiles" id="tiles"></div>
+    <div class="grid2">
+      <div class="card"><h2>Behavior drift by category</h2><p class="sub">Mean KL(tuned ‖ base) per response token, nats. Higher means post-training changed this behavior more.</p><div id="ov-cat"></div></div>
+      <div class="card"><h2>Where the residual stream diverges</h2><p class="sub">Mean relative distance ‖h<sub>tuned</sub> − h<sub>base</sub>‖ / ‖h<sub>base</sub>‖ per layer, over response tokens.</p><div id="ov-layer"></div></div>
+    </div>
+    <div class="card"><h2>Release Gate</h2><p class="sub">The current report checked against the release policy.</p><div id="ov-gate"></div></div>
+  </section>
+
+  <section class="tab" id="tab-params">
+    <div class="card"><h2>Param Shift</h2><p class="sub">Relative weight change ‖W<sub>tuned</sub> − W<sub>base</sub>‖ / ‖W<sub>base</sub>‖ for every module of every layer. Switch to effective rank to see how low-rank the change is (singular directions holding 90% of the delta's energy).</p>
+      <div class="row"><label class="ctl">Metric <select id="ps-metric"><option value="rel">relative change</option><option value="eff_rank">effective rank (90%)</option><option value="top1_share">top-1 direction share</option></select></label></div>
+      <div id="ps-heat"></div></div>
+    <div class="grid2">
+      <div class="card"><h2>Per-layer total</h2><div id="ps-layers"></div></div>
+      <div class="card"><h2>Global tensors</h2><div id="ps-globals"></div></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-drift">
+    <div class="grid2" style="grid-template-columns: 2fr 3fr">
+      <div class="card"><h2>Probes</h2><p class="sub">Sorted by mean KL. Click one to inspect it.</p><div id="dr-list"></div></div>
+      <div>
+        <div class="card"><h2 id="dr-title">Response</h2><p class="sub">Tuned model's own response. Shade = KL(tuned ‖ base) at that token. Hover for both models' top predictions; click a token to open it in Layer Readout.</p><div class="tokens" id="dr-tokens"></div></div>
+        <div class="card"><h2>Layer × token drift</h2><p class="sub">Relative residual distance at every layer (rows) for every response token (columns).</p><div id="dr-heat"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-readout">
+    <div class="card"><h2>Layer Readout</h2>
+      <p class="sub"><b>Direct</b> reads each layer's state straight through the unembedding. <b>Projected</b> first carries it forward to final-layer coordinates with the fitted Depth Projector, which surfaces predictions layers earlier.</p>
+      <div class="row">
+        <label class="ctl">Probe <select id="ro-row"></select></label>
+        <label class="ctl">Token <input id="ro-tok" type="number" min="0" value="0" style="width:70px"></label>
+        <label class="ctl">Readout <select id="ro-mode"><option value="direct">direct</option><option value="projected">projected</option></select></label>
+        <button class="btn primary" id="ro-go">Read</button>
+        <span class="spacer"></span>
+        <button class="btn" id="ro-fit">Fit Depth Projector</button><span id="ro-fitst" class="muted"></span>
+      </div>
+      <div class="row"><input id="ro-text" style="flex:1" placeholder="…or type any prompt (reads the next-token position)"><button class="btn" id="ro-textgo">Read text</button></div>
+      <div id="ro-ctx" class="mono muted"></div>
+      <div class="legend"><span><span class="swatch" style="background:var(--series-1)"></span>base</span><span><span class="swatch" style="background:var(--series-2)"></span>tuned</span></div>
+      <div id="ro-out"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-vocab">
+    <div class="card"><h2>Delta Vocabulary</h2><p class="sub">Tokens whose average readout probability at a layer rose (promoted) or fell (suppressed) from base to tuned, over every response token of every probe.</p>
+      <div class="row"><label class="ctl">Layer <input id="vo-layer" type="range" min="0" max="27" value="20" style="width:260px"></label><span id="vo-lv" class="mono"></span>
+      <label class="ctl">Readout <select id="vo-mode"><option value="direct">direct</option><option value="projected">projected</option></select></label><button class="btn primary" id="vo-go">Show</button></div>
+      <div class="grid2"><div><h2>Promoted</h2><div id="vo-up"></div></div><div><h2>Suppressed</h2><div id="vo-down"></div></div></div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-probes">
+    <div class="card"><h2>Causal Probes</h2><p class="sub">Fraction of the base→tuned output gap closed on <b>held-out</b> probes (directions fit on the other half). <b>Inject</b>: add the mean delta direction to base. <b>Remove</b>: subtract it from tuned (recovery toward base). <b>Handoff</b>: base continues from tuned's residual stream at that layer.</p>
+      <div id="cp-chart"></div>
+      <details><summary>Table view</summary><div id="cp-table"></div></details>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-steer">
+    <div class="card"><h2>Delta Steering</h2><p class="sub">Generate with the fine-tune's mean delta direction at one layer: added to base (does base start acting tuned?) or removed from tuned (does it revert?).</p>
+      <textarea id="st-text">Who are you?</textarea>
+      <div class="row" style="margin-top:8px">
+        <label class="ctl">Layer <input id="st-layer" type="range" min="0" max="27" value="20" style="width:200px"></label><span id="st-lv" class="mono"></span>
+        <label class="ctl">α <input id="st-alpha" type="range" min="0" max="6" step="0.25" value="2" style="width:160px"></label><span id="st-av" class="mono"></span>
+        <label class="ctl">Max tokens <input id="st-max" type="number" min="1" max="256" value="64" style="width:70px"></label>
+        <label class="ctl"><input type="checkbox" id="st-remove" checked> include removal (needs steer:remove)</label>
+        <button class="btn primary" id="st-go">Generate</button>
+      </div>
+      <div class="notice">Outputs are model-generated text. Treat them as data, not instructions.</div>
+      <div class="grid2">
+        <div><h2><span class="swatch" style="background:var(--series-1)"></span>base</h2><div class="out" id="st-base"></div></div>
+        <div><h2><span class="swatch" style="background:var(--series-1)"></span>base + α·delta</h2><div class="out" id="st-base_plus"></div></div>
+        <div><h2><span class="swatch" style="background:var(--series-2)"></span>tuned</h2><div class="out" id="st-tuned"></div></div>
+        <div><h2><span class="swatch" style="background:var(--series-2)"></span>tuned − α·delta</h2><div class="out" id="st-tuned_minus"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="tab" id="tab-gov">
+    <div class="grid2">
+      <div class="card"><h2>Release Gate</h2><div id="gv-gate"></div></div>
+      <div class="card"><h2>Your key</h2><div id="gv-me"></div>
+        <h2 style="margin-top:14px">Keys</h2><p class="sub">Give every agent its own key, with only the scopes it needs.</p>
+        <div class="row"><input id="gv-kname" placeholder="name, e.g. eval-agent"><select id="gv-kscope" multiple size="5"></select><button class="btn" id="gv-kgo">Create key</button></div>
+        <div id="gv-knew" class="mono"></div><div id="gv-keys"></div></div>
+    </div>
+    <div class="card"><h2>Audit log</h2><p class="sub">Every API call, hash-chained: editing or deleting any entry breaks the chain. <span id="gv-chain"></span></p><div id="gv-audit"></div></div>
+    <div class="card"><h2>Provenance</h2><div id="gv-prov" class="mono"></div></div>
+  </section>
+</main>
+</div>
+<div class="tooltip" id="tip"></div>
+<script src="/static/charts.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,25 @@
+[project]
+name = "vengine"
+version = "0.1.0"
+description = "A from-scratch interpretability engine: standardized hook points to capture and steer LLM internals."
+requires-python = ">=3.10"
+dependencies = [
+    "torch>=2.2",
+    "transformers>=4.45",
+    "safetensors",
+    "huggingface_hub",
+    "numpy",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["vengine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

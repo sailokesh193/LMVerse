@@ -1,0 +1,20 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+.tools/
+
+# Local runtime data: databases, admin key, model weights, MLflow runs
+runs/
+mlruns/
+*.db
+*.db-wal
+*.db-shm
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
